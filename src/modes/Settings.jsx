@@ -13,7 +13,8 @@ import Board from '../ui/Board.jsx';
 import { engine } from '../engine/engine.js';
 import { Spinner } from '../ui/kit.jsx';
 import { sync, resetSync, syncState, subscribeSync } from '../lib/sync.js';
-import { useSyncExternalStore } from 'react';
+import { useSyncExternalStore, useRef } from 'react';
+import { runBench, BENCH_DEPTHS } from '../lib/bench.js';
 
 export default function Settings() {
   const [prefs, setPrefs] = usePrefs();
@@ -111,7 +112,8 @@ export default function Settings() {
           <p className="text-xs text-ink-400 mt-1.5">Time per position (0.4 to 8 seconds). Standard has a 40-move game's report ready in about a minute, at around depth 17.</p>
           <div className="text-sm font-semibold text-white mb-2 mt-4">Then go deeper, in the background</div>
           <Seg value={prefs.reviewDeep ?? 21} onChange={(v) => setPrefs({ reviewDeep: v })} options={[[0, 'Off'], [19, 'Depth 19'], [21, 'Depth 21'], [23, 'Depth 23'], [25, 'Depth 25']]} />
-          <p className="text-xs text-ink-400 mt-1.5">Once the first pass is done, the app goes back over your 40 most recent games, newest first, and searches every position to this depth while it is open: while you play, solve puzzles or read a report. The report you have stays up and is replaced when the deeper one is ready. Each two of depth roughly triples the work; depth 21 is a few minutes a game, depth 25 can be half an hour. It stops when the app is closed or the screen locks, and carries on from where it was.</p>
+          <p className="text-xs text-ink-400 mt-1.5">Once the first pass is done, the app goes back over your 40 most recent games, newest first, and searches every position to this depth while it is open: while you play, solve puzzles or read a report. The report you have stays up and is replaced when the deeper one is ready. Each two of depth doubles the work or more; time it on this device below. It stops when the app is closed or the screen locks, and carries on from where it was.</p>
+          <Bench />
         </div>
       </section>
 
@@ -236,6 +238,40 @@ function EngineCheck() {
           {cache.persisted ? ' Storage is marked persistent.' : ' The browser may clear it if the device runs short of space; opening the app now and then keeps it.'}
         </p>
       )}
+    </div>
+  );
+}
+
+
+const mins = (ms) => ms < 90000 ? `${Math.round(ms / 1000)} s` : `${Math.round(ms / 60000)} min`;
+/** Times the fixed-depth search on this device, so the depth above can be chosen by what it costs here. */
+function Bench() {
+  const [res, setRes] = useState(() => { try { return JSON.parse(localStorage.getItem('chess.bench.v1')); } catch { return null; } });
+  const [prog, setProg] = useState(null);
+  const stop = useRef(false);
+  async function go() {
+    stop.current = false; setProg([0, 12]);
+    const r = await runBench({ onProgress: (d, n) => setProg([d, n]), isCancelled: () => stop.current });
+    setProg(null);
+    if (r) { setRes(r); try { localStorage.setItem('chess.bench.v1', JSON.stringify(r)); } catch { /* full */ } }
+  }
+  return (
+    <div className="mt-3 rounded-lg bg-ink-800/60 p-3">
+      <div className="flex items-center gap-3 flex-wrap">
+        {prog
+          ? <><Spinner size={14} /><span className="text-sm text-ink-200">Timing: position {Math.min(prog[0] + 1, prog[1])} of {prog[1]}</span><button className="btn btn-sm btn-quiet" onClick={() => { stop.current = true; engine.cancel('bench'); }}>Stop</button></>
+          : <><button className="btn btn-sm" onClick={go}>Time this device</button><span className="text-xs text-ink-400">Searches 12 positions from your latest game to depth 23. One to four minutes; leave the app open.</span></>}
+      </div>
+      {res?.error && <div className="text-xs text-rose-300 mt-2">{res.error}</div>}
+      {res?.per && (
+        <div className="mt-2 text-sm text-ink-200">
+          {BENCH_DEPTHS.map(d => (
+            <div key={d} className="flex justify-between gap-3 py-0.5">
+              <span>Depth {d}</span>
+              <span className="text-ink-300">{(res.per[d] / 1000).toFixed(1)} s a position · a 40-move game in about {mins(res.per[d] * 81)}{res.capped[d] ? ` · ${res.capped[d]} of ${res.n} hit the 20 s limit` : ''}</span>
+            </div>))}
+          <div className="text-xs text-ink-400 mt-1">Measured here {new Date(res.when).toLocaleDateString()} · {res.threads} thread{res.threads === 1 ? '' : 's'}{res.nps ? ` · ${(res.nps / 1e6).toFixed(2)} M positions a second` : ''}. Depth 25 costs two to three times depth 23. A position that hits the limit is kept at the depth it reached.</div>
+        </div>)}
     </div>
   );
 }
