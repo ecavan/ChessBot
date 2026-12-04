@@ -12,7 +12,7 @@ import { analyzeGame, classified, gameRatings, reviewDepth, needsDeepening } fro
 import { CLASSES, CLASS_ORDER, winPct, cpOf, phaseOf, phaseAccuracy, PHASES } from '../lib/review.js';
 import { loadBook, openingOf, bookReady } from '../lib/book.js';
 import { lineSan, uciOf, uciToSan } from '../lib/chessutil.js';
-import { explainMove } from '../lib/coach.js';
+import { explainMove, missedGain } from '../lib/coach.js';
 import { WalkPanel, walkBoard, makeWalk } from '../ui/LineWalk.jsx';
 import { engine } from '../engine/engine.js';
 import { useLiveEval, useEngineStatus } from '../engine/useEngine.js';
@@ -98,6 +98,24 @@ export function GameRow({ g }) {
         : g.review && !g.review.summary ? <span className="tag">partly</span> : <span className="tag">new</span>}
     </a>
   );
+}
+
+const chanceCache = new WeakMap(); // review object → chances (worked out once per review)
+function chancesOf(cls, game, fens, moves, moverOf) {
+  if (!cls || !game.review) return {};
+  if (chanceCache.has(game.review)) return chanceCache.get(game.review);
+  {
+    const out = {};
+    cls.cls.forEach((c, i) => {
+      if (!['excellent', 'good'].includes(c.cls) || (game.you && moverOf(i) !== game.you)) return;
+      const lines = (game.review?.positions?.[i]?.lines || []).filter(l => l?.pv?.[0]);
+      if (!lines[0] || lines[0].mate != null) return;
+      const near = lines.filter(l => l.mate == null && Math.abs(l.cp - lines[0].cp) <= 25).map(l => l.pv);
+      try { const m = missedGain(fens[i], uciOf(moves[i]), c.afterLine, near); if (m) out[i] = m; } catch { /* odd line */ }
+    });
+    chanceCache.set(game.review, out);
+    return out;
+  }
 }
 
 // ------------------------------------------------------------------ import
@@ -307,10 +325,25 @@ function GameReview({ id, auto, startPly = null }) {
   const bestSan = c && c.bestUci ? uciToSan(fens[cur - 1], c.bestUci) : null;
   const bad = c && ['inaccuracy', 'mistake', 'blunder', 'miss'].includes(c.cls);
   const arrows = [];
-  if (!retry && bad && c.bestUci) arrows.push({ from: c.bestUci.slice(0, 2), to: c.bestUci.slice(2, 4), color: 'rgba(16,185,129,.8)' });
+  // The engine's move, in blue, on every move that wasn't it (chess.com does the same): a move can be
+  // "excellent" and still have passed up something worth seeing. A second choice the engine rates
+  // practically level (within 0.25 of a pawn) is drawn fainter, since which of two such moves comes
+  // first is down to search noise.
+  const playedUci = mv ? uciOf(mv) : null;
+  const engLines = cur > 0 ? (game.review?.positions?.[cur - 1]?.lines || []).filter(l => l?.pv?.[0]) : [];
+  const alt = engLines[1] && engLines[0] && engLines[0].mate == null && engLines[1].mate == null && Math.abs(engLines[0].cp - engLines[1].cp) <= 25 ? engLines[1] : null;
+  const notBest = !!(c && c.bestUci && playedUci !== c.bestUci);
+  if (!retry && notBest) {
+    arrows.push({ from: c.bestUci.slice(0, 2), to: c.bestUci.slice(2, 4), color: 'rgba(56,189,248,.9)' });
+    if (alt && alt.pv[0] !== playedUci) arrows.push({ from: alt.pv[0].slice(0, 2), to: alt.pv[0].slice(2, 4), color: 'rgba(56,189,248,.45)' });
+  }
   if (!retry && bad && c.afterLine?.[0]) arrows.push({ from: c.afterLine[0].slice(0, 2), to: c.afterLine[0].slice(2, 4), color: 'rgba(244,63,94,.75)' });
-  if (engineOn && live.lines[0]?.pv?.[0] && !retry) { const u = live.lines[0].pv[0]; arrows.push({ from: u.slice(0, 2), to: u.slice(2, 4), color: 'rgba(56,189,248,.8)' }); }
+  if (engineOn && live.lines[0]?.pv?.[0] && !retry) { const u = live.lines[0].pv[0]; arrows.push({ from: u.slice(0, 2), to: u.slice(2, 4), color: 'rgba(167,139,250,.85)' }); }
+  // moves of yours that were fine but passed up material the engine's line wins (a trapped piece, a free pawn or two)
+  const chances = chancesOf(cls, game, fens, moves, moverOf);
+  const chance = cur > 0 ? chances[cur - 1] : null;
   const keyMoments = cls ? cls.cls.map((x, i) => ({ ...x, i })).filter(x => (!game.you || moverOf(x.i) === game.you) && ['blunder', 'mistake', 'miss', 'brilliant', 'great'].includes(x.cls)) : [];
+  const moments = [...keyMoments, ...Object.entries(chances).map(([i, m]) => ({ i: Number(i), chance: m }))].sort((x, y) => x.i - y.i);
   const retryable = cls ? cls.cls.map((x, i) => ({ ...x, i })).filter(x => (!game.you || moverOf(x.i) === game.you) && ['blunder', 'mistake', 'miss'].includes(x.cls)).map(x => x.i) : [];
 
   // ---- retry
@@ -397,12 +430,12 @@ function GameReview({ id, auto, startPly = null }) {
             <>
               <Summary game={game} sum={sum} phases={phases} deepening={queued?.deep ? queued : null} />
               {len > 0 && <button className="btn btn-primary btn-block btn-lg" onClick={() => jump(1)}>Start review ▶</button>}
-              {keyMoments.length > 0 && (
+              {moments.length > 0 && (
                 <div className="panel panel-pad">
                   <div className="h-sec mb-2">Key moments{game.you ? ' (yours)' : ''}</div>
                   <div className="flex flex-wrap gap-1.5">
-                    {keyMoments.slice(0, 16).map(k => (
-                      <button key={k.i} className="btn btn-sm" onClick={() => jump(k.i + 1)}><ClsDot cls={k.cls} size={16} />{moveNo(k.i)} {moves[k.i].san}</button>
+                    {moments.slice(0, 16).map(k => (
+                      <button key={k.i} className="btn btn-sm" onClick={() => jump(k.i + 1)}>{k.chance ? <span className="cls-dot" style={{ background: 'rgb(56,189,248)', width: 16, height: 16, fontSize: 9 }}>↗</span> : <ClsDot cls={k.cls} size={16} />}{moveNo(k.i)} {moves[k.i].san}{k.chance ? <span className="text-ink-400 font-normal">· {k.chance.sans[0]} won {k.chance.what}</span> : null}</button>
                     ))}
                   </div>
                 </div>
@@ -423,6 +456,14 @@ function GameReview({ id, auto, startPly = null }) {
                 {bad && <span className="text-xs text-ink-300 num" title="Winning chances lost compared with the best move">−{Math.round(c.drop)}% win</span>}
                 <span className="ml-auto text-sm num text-ink-200" title="Engine evaluation after this move">{fmtScore(posLine(cur))}</span>
               </div>
+              {engLines.length > 0 && c.cls !== 'book' && (
+                <div className="mt-1.5 text-sm flex flex-wrap items-center gap-x-3 gap-y-1">
+                  <span className="text-sky-300 font-semibold">{notBest ? 'Engine move' : 'You found the engine move'}</span>
+                  {engLines.slice(0, notBest ? 2 : 1).map((l, i) => (
+                    <span key={i} className={i === 0 ? 'text-white font-semibold num' : 'text-ink-300 num'}>{uciToSan(fens[cur - 1], l.pv[0])} <span className="text-ink-400 font-normal">{fmtScore(l)}</span></span>))}
+                  {notBest && <span className="text-ink-400 num">played {mv.san} {fmtScore(posLine(cur))}</span>}
+                </div>)}
+              {chance && <p className="text-sm text-sky-200 mt-1.5"><span className="font-semibold">A chance passed up:</span> {chance.sans.slice(0, 2).join(' or ')} wins {chance.what}. <span className="text-ink-300 num">{chance.line}</span></p>}
               {(() => {
                 const ex = explainMove(fens[cur - 1], uciOf(mv), { cls: c.cls, drop: c.drop, bestUci: c.bestUci, bestLine: c.bestLine, afterLine: c.afterLine, ply: cur - 1, prevUci: cur >= 2 ? uciOf(moves[cur - 2]) : null, prevCaptured: cur >= 2 ? !!moves[cur - 2].captured : null, mateIn: c.mateIn, wAfter: c.wAfter });
                 const pts = ex.points.length ? ex.points : [explain(c, mv, fens[cur - 1], bestSan, moverOf(cur - 1))];
@@ -440,7 +481,8 @@ function GameReview({ id, auto, startPly = null }) {
                 </details>
               )}
               <div className="flex flex-wrap gap-2 mt-3">
-                {bad && c.bestLine?.length > 0 && <button className="btn btn-sm btn-primary" onClick={() => startWalk({ title: `The better move: ${bestSan}`, fen: fens[cur - 1], pv: c.bestLine, you: moverOf(cur - 1), score: game.review.positions[cur - 1]?.lines?.[0], prevUci: cur > 1 ? uciOf(moves[cur - 2]) : null })}>Show best line, step by step</button>}
+                {chance && chance.pv[0] !== c.bestUci && <button className="btn btn-sm btn-primary" onClick={() => startWalk({ title: `The chance: ${chance.sans[0]} wins ${chance.what}`, fen: fens[cur - 1], pv: chance.pv, you: moverOf(cur - 1), score: engLines.find(l => l.pv[0] === chance.pv[0]), prevUci: cur > 1 ? uciOf(moves[cur - 2]) : null })}>Show {chance.sans[0]}, step by step</button>}
+                {notBest && c.bestLine?.length > 0 && <button className={`btn btn-sm ${bad ? 'btn-primary' : ''}`} onClick={() => startWalk({ title: `${bad ? 'The better move' : 'The engine move'}: ${bestSan}`, fen: fens[cur - 1], pv: c.bestLine, you: moverOf(cur - 1), score: game.review.positions[cur - 1]?.lines?.[0], prevUci: cur > 1 ? uciOf(moves[cur - 2]) : null })}>{bad ? 'Show best line, step by step' : `Show ${bestSan}, step by step`}</button>}
                 {bad && c.afterLine?.length > 0 && <button className="btn btn-sm" onClick={() => startWalk({ title: `Why ${mv.san} goes wrong`, fen: fens[cur], pv: c.afterLine, you: moverOf(cur - 1), score: game.review.positions[cur]?.lines?.[0], prevUci: uciOf(mv) })}>Why {mv.san} goes wrong</button>}
                 {!bad && c.afterLine?.length > 0 && <button className="btn btn-sm" onClick={() => startWalk({ title: 'How the game should continue', fen: fens[cur], pv: c.afterLine, you: game.you || moverOf(cur - 1), score: game.review.positions[cur]?.lines?.[0], prevUci: uciOf(mv) })}>Show the engine's line from here</button>}
               </div>

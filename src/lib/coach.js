@@ -123,6 +123,31 @@ export function lineGain(fen, pv, color, maxPly = 8) {
   return { gain: color === 'w' ? d : -d, sans, mate: g.isCheckmate(), lost, got };
 }
 
+/**
+ * A chance passed up by a move that was otherwise fine: one of the engine's lines wins at least a
+ * piece's worth more material than the move played does. `cands` are engine pvs from `fen`.
+ * Returns { sans: [first moves that do it], what: 'a knight', line } or null.
+ */
+export function missedGain(fen, playedUci, afterLine, cands) {
+  const color = fen.split(' ')[1];
+  // generous to the move played (its best showing over several cut-offs), strict with the alternative
+  // (its worst), so a line merely cut off mid-exchange doesn't read as a missed win
+  const mine = Math.max(...[6, 8, 10].map(n => lineGain(fen, [playedUci, ...(afterLine || [])], color, n).gain));
+  const hits = [];
+  for (const pv of cands) {
+    if (!pv?.length || pv[0] === playedUci) continue;
+    const runs = [6, 8].map(n => lineGain(fen, pv, color, n));
+    const g = runs[0].gain <= runs[1].gain ? runs[0] : runs[1];
+    if (g.mate || g.gain < 2 || g.gain - mine < 2 || !g.got || g.got === 'p') continue;
+    let first = null;
+    try { first = new Chess(fen).move({ from: pv[0].slice(0, 2), to: pv[0].slice(2, 4), promotion: pv[0][4] }); } catch { continue; }
+    hits.push({ san: first.san, forcing: !!first.captured || first.piece === 'p' || first.san.includes('+'), diff: g.gain - mine, got: g.got, pv });
+  }
+  if (!hits.length) return null;
+  const lead = hits.find(h => h.forcing) || hits[0];
+  return { sans: [lead.san, ...hits.filter(h => h !== lead).map(h => h.san)], what: `a ${NAME[lead.got]}`, line: lineText(fen, lead.pv, 5), pv: lead.pv };
+}
+
 /** What a losing line costs, in words: "a piece", "the queen for a rook", "the exchange" … */
 export function lossWords(loss) {
   const net = -loss.gain;

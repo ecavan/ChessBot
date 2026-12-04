@@ -70,3 +70,15 @@ a fixed depth (`reviewDeep`, default 21; each position capped at 20 s). The exis
 up until the deeper one is complete; progress is kept in `review.deep`, so it resumes after the app
 is closed. It only runs while the app is visible: iOS suspends a web app when it is closed or the
 screen locks. The report tag shows the depth reached ("full · depth 21").
+
+## The engine move, on every move
+
+Every move that was not the engine's first choice shows that choice as a blue arrow and in the
+move card with its evaluation next to the move played. A second choice within 0.25 of a pawn is
+drawn fainter and listed too. The live engine's arrow (Engine button) is violet.
+
+"A chance passed up" (`missedGain` in coach.js) marks an Excellent or Good move of yours where one
+of those lines wins at least a piece that the move played does not (2+ pawns of material more,
+taking the played line at its best cut-off and the alternative at its worst). These join the key
+moments. The label and the accuracy are unchanged: chess.com's bands go by winning chances, and in
+a won position passing up a second piece costs almost none.
