@@ -100,7 +100,7 @@ function EnginePill() {
     <a href={href('/settings')} className="pill !py-1.5 hidden sm:inline-flex" title={st.flavor ? FLAVOR_NAME[st.flavor] : 'Starting engine'}>
       {st.loading ? <Spinner size={12} /> : <span className={`w-2 h-2 rounded-full ${st.error ? 'bg-rose-500' : full ? 'bg-emerald-400' : 'bg-amber-400'}`} />}
       <span className="whitespace-nowrap">SF 17.1</span>
-      <span className="text-ink-300 font-medium whitespace-nowrap hidden lg:inline">{st.loading && !full ? 'loading full…' : full ? `full${st.threads > 1 ? ` · ${st.threads} threads` : ''}` : st.flavor ? (st.error ? 'lite · full failed' : 'lite') : '…'}</span>
+      <span className="text-ink-300 font-medium whitespace-nowrap hidden lg:inline">{st.loading && !full ? `loading full${st.progress > 0.005 ? ` ${Math.round(100 * st.progress)}%` : '…'}` : full ? `full${st.threads > 1 ? ` · ${st.threads} threads` : ''}` : st.flavor ? (st.error ? 'lite · full failed' : 'lite') : '…'}</span>
     </a>
   );
 }

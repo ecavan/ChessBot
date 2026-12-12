@@ -276,8 +276,8 @@ function Solver({ mode, theme, id }) {
   return (
     <Stage stage={stage}
       top={<div className="strip"><span className="text-sm font-semibold text-ink-200">{MODE_LABEL[mode]}{mode === 'theme' && theme ? ` · ${themeName(theme)}` : ''}</span>
-        <span className="text-xs text-ink-300">{visual ? `Visualize ${pr.ratings.visual}` : `Rating ${pr.ratings.rated}`}</span></div>}
-      bottom={<div className="strip"><span className="text-sm text-ink-300">{p ? `${you === 'w' ? 'White' : 'Black'} to move` : ''}</span></div>}
+        <span className="text-xs text-ink-300">{visual ? `Your visualize rating ${pr.ratings.visual}` : `Your rating ${pr.ratings.rated}`}</span></div>}
+      bottom={<div className="strip"><span className="text-sm text-ink-300">{!p ? '' : status === 'solved' ? 'Solved' : status === 'failed' ? 'Puzzle over' : `${you === 'w' ? 'White' : 'Black'} to move`}</span></div>}
       board={p ? (
         <Board fen={displayFen} logicFen={logicFen} orientation={you === 'w' ? 'white' : 'black'} size={stage.size}
           movable={status === 'play' ? you : 'none'} onMove={onMove} hideDots={inVisual}
@@ -314,7 +314,7 @@ function Solver({ mode, theme, id }) {
             )}
             {p && done && !p.mine && (
               <div className="flex flex-wrap gap-1.5">
-                <span className="tag">Rating {p.rating}</span>
+                <span className="tag">Puzzle rating {p.rating}</span>
                 {p.themes.filter(t => !['short', 'long', 'veryLong', 'oneMove', 'master', 'masterVsMaster', 'superGM', 'crushing', 'advantage', 'equality'].includes(t)).slice(0, 5).map(t => <span key={t} className="tag !normal-case">{themeName(t)}</span>)}
               </div>
             )}
@@ -326,7 +326,9 @@ function Solver({ mode, theme, id }) {
         <div className="grid grid-cols-2 gap-2">
           {done ? (
             <>
-              <button className="btn btn-primary btn-lg col-span-2" onClick={next}>{mode === 'daily' ? 'Again' : 'Next puzzle'}</button>
+              {mode === 'daily'
+                ? <a className="btn btn-primary btn-lg col-span-2" href={href('/puzzles/rated')}>More puzzles</a>
+                : <button className="btn btn-primary btn-lg col-span-2" onClick={next}>Next puzzle</button>}
               <a className="btn" href={href('/train/scratch', { fen: lineFens[1] })}>Analyze</a>
               <button className="btn" onClick={() => { timers.current.forEach(clearTimeout); setK(1); setStatus('play'); setShown(false); setSolving(false); setHint(0); setWrongMove(null); setAltMate(null); }}>Retry</button>
             </>
@@ -359,7 +361,8 @@ function HumanFound({ fen, uci }) {
   if (!r) return null;
   const pct = (p) => `${Math.round(100 * p)}%`;
   const hard = r[0] < 0.15 ? 'A hard one: ' : r[0] > 0.5 ? 'A natural one: ' : '';
-  return <div className="text-xs text-ink-400 px-1">{hard}found by <span className="text-ink-200">{pct(r[0])}</span> of club players and <span className="text-ink-200">{pct(r[1])}</span> of strong ones.</div>;
+  if (pct(r[0]) === pct(r[1])) return <div className="text-xs text-ink-400 px-1">{hard}found by <span className="text-ink-200">{pct(r[0])}</span> of club players, and strong players do no better.</div>;
+  return <div className="text-xs text-ink-400 px-1">{hard}found by <span className="text-ink-200">{pct(r[0])}</span> of club players (1500) and <span className="text-ink-200">{pct(r[1])}</span> of strong ones (1900).</div>;
 }
 
 function StatusCard({ status, p, delta, failed, hint, mode, you }) {

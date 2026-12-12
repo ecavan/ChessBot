@@ -226,12 +226,50 @@ class EngineManager {
     }).catch((e) => { this.status = { ...this.status, error: String(e.message || e) }; this.emit(); });
   }
 
+  /**
+   * Download the full network's parts on the page first, so there is a real percentage to show and
+   * a stall can be told from a slow link: no bytes for 40 s aborts it (the caller retries). The
+   * worker then finds the parts in the cache and starts in seconds. Best effort: any other failure
+   * here just lets the worker fetch them itself, as before.
+   */
+  async prefetch(flavor) {
+    const base = FILES[flavor].replace(/\.js$/, '');
+    const PART = 13.16e6, PARTS = 6;
+    let got = 0;
+    const set = (p) => { this.status = { ...this.status, progress: Math.min(0.99, p) }; this.emit(); };
+    for (let i = 0; i < PARTS; i++) {
+      const ctl = new AbortController();
+      let dog = setTimeout(() => ctl.abort(), 40000);
+      try {
+        const r = await fetch(`${base}-part-${i}.wasm`, { signal: ctl.signal, cache: 'force-cache' });
+        if (!r.ok || !r.body) { clearTimeout(dog); return; } // not split this way: leave it to the worker
+        const rd = r.body.getReader();
+        let last = 0;
+        for (;;) {
+          const { done, value } = await rd.read();
+          if (done) break;
+          got += value.length;
+          clearTimeout(dog); dog = setTimeout(() => ctl.abort(), 40000);
+          const now = Date.now();
+          if (now - last > 400) { last = now; set(got / (PART * PARTS)); }
+        }
+        clearTimeout(dog);
+      } catch (e) {
+        clearTimeout(dog);
+        if (ctl.signal.aborted) throw new Error('the download stalled');
+        return; // offline, blocked: the worker's own attempt reports it
+      }
+    }
+    set(0.99);
+  }
+
   /** Load the full network in a second worker and switch to it between two searches. */
   async upgrade(flavor) {
     if (this.status.loading || this.worker?.flavor === flavor || this.next) return;
-    this.status = { ...this.status, loading: flavor };
+    this.status = { ...this.status, loading: flavor, progress: 0 };
     this.emit();
     try {
+      await this.prefetch(flavor);
       const full = new Worker1(flavor);
       try { await full.init(); } catch (e) {
         full.terminate();
@@ -249,8 +287,9 @@ class EngineManager {
       logEvent(`${flavor}: not available (${String(e.message || e).slice(0, 80)})`);
       this.status = { ...this.status, loading: null, error: `Full engine failed to load: ${e.message || e}` };
       this.emit();
-      // one more go after a pause (a stalled download usually completes the second time)
-      if (this.fullTried < 2) setTimeout(() => { this.status = { ...this.status, error: null }; this.upgrade(flavor); }, 15000);
+      // two more goes after a pause (a stalled download usually completes the next time: what
+      // has arrived is cached, so it carries on from there)
+      if (this.fullTried < 3) setTimeout(() => { this.status = { ...this.status, error: null }; this.upgrade(flavor); }, 15000);
     }
   }
 

@@ -87,7 +87,7 @@ function PlaySetup({ query }) {
                     <div className="flex items-center gap-2.5">
                       <span className="text-2xl">{b.icon}</span>
                       <div className="min-w-0">
-                        <div className="text-sm font-semibold text-white truncate">{b.name}</div>
+                        <div className="text-sm font-semibold text-white leading-tight break-words">{b.name}</div>
                         <div className={`text-xs font-bold num ${b.max ? 'text-emerald-300' : b.human ? 'text-sky-300' : 'text-amber-300'}`}>{b.max ? 'Max strength' : b.elo}</div>
                       </div>
                     </div>
@@ -374,8 +374,8 @@ function PlayGame() {
   const marks = hint?.level >= 1 && nav.live ? { [hint.uci.slice(0, 2)]: 'rgba(16,185,129,.5)' } : {};
   const circles = [];
   if (prefs.playCoach && coachArrows) {
-    if (nav.live && threat) arrows.push(...threat.arrows);
-    else if (nav.live && plan && plan !== 'busy') { arrows.push(...plan.arrows); circles.push(...plan.circles); }
+    if (nav.live && threat && !over) arrows.push(...threat.arrows);
+    else if (nav.live && !over && plan && plan !== 'busy') { arrows.push(...plan.arrows); circles.push(...plan.circles); }
     if (coachCard && shownFenIs(coachCard.fen) && coachCard.bestUci && !['best', 'great', 'excellent', 'brilliant'].includes(coachCard.cls)) arrows.push({ from: coachCard.bestUci.slice(0, 2), to: coachCard.bestUci.slice(2, 4), color: 'rgba(16,185,129,.85)' });
   }
   const botLabel = bot.max ? 'Max' : String(bot.elo);

@@ -144,7 +144,9 @@ export function gameRatings(game) {
   if (game.you && elo[game.you] == null) elo[game.you] = ladder()?.rating ?? ccLevel()?.rating ?? null;
   const timeClass = timeClassOf(game);
   const skip = (c) => (s.rated ? s.rated[c] === false : s.est?.[c] === null);
-  const one = (c) => (skip(c) ? null : gameRating(s.acc[c], { rating: elo[c], timeClass }));
+  // no rating to start from (a PGN without Elo tags, and not your own game): no game rating,
+  // rather than one built on a made-up starting point
+  const one = (c) => (skip(c) || elo[c] == null ? null : gameRating(s.acc[c], { rating: elo[c], timeClass }));
   return { w: one('w'), b: one('b') };
 }
 

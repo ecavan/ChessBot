@@ -216,7 +216,7 @@ function EngineLine({ est, stuck, onRetry, onLite }) {
     <div className="text-xs space-y-1">
       <div className="text-ink-400">
         Engine: {name ? <span className="text-ink-200">{name}</span> : <span className="text-amber-200">starting…</span>}
-        {est.loading ? <span className="text-amber-200"> · downloading the full network (about 75 MB, once)</span> : null}
+        {est.loading ? <span className="text-amber-200"> · downloading the full network (about 75 MB, once){est.progress > 0.005 ? `, ${Math.round(100 * est.progress)}%` : ''}</span> : null}
         {est.error ? <span className="text-rose-300"> · {est.error}</span> : null}
       </div>
       {stuck && (
@@ -565,11 +565,14 @@ function Summary({ game, sum, phases, deepening }) {
         <div className="text-[11px] uppercase tracking-wider text-ink-400 pb-2">Accuracy</div>
         <div><div className="text-[11px] uppercase tracking-wider text-ink-300 truncate">{game.black}</div><div className="text-3xl font-semibold text-white num">{sum.acc.b?.toFixed(1) ?? '–'}</div></div>
       </div>
+      {est.w == null && est.b == null
+        ? <div className="text-[11px] text-ink-400 text-center mt-1">No game rating: this game has no player ratings to start from.</div>
+        : (
       <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3 text-center mt-1">
         <div className="text-lg font-semibold text-ink-100 num">{est.w ?? '–'}</div>
         <div className="text-[11px] uppercase tracking-wider text-ink-400" title="The way chess.com gives it: the player's own rating, moved up or down by the accuracy. About par at 64 accuracy, several hundred above for a clean game. The opponent does not come into it.">Game rating</div>
         <div className="text-lg font-semibold text-ink-100 num">{est.b ?? '–'}</div>
-      </div>
+      </div>)}
       <div className="mt-3 space-y-0.5">
         {rows.map(k => (sum.counts.w[k] || sum.counts.b[k]) ? (
           <div key={k} className="grid grid-cols-[1fr_auto_1fr] items-center gap-3 text-sm">

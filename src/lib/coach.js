@@ -509,11 +509,17 @@ export function describeThreat(fen, threatPv, gainCp) {
   const loss = lineGain(nf, threatPv, them);
   const why = motifOf(nf, threatPv[0]);
   let text;
-  if (r.g.isCheckmate() || loss.mate) text = `They threaten mate: ${lineText(nf, threatPv, 5)}.`;
-  else if (why) text = `Threat: ${why}`;
-  else if (loss.gain >= 1) text = `Threat: ${r.m.san}, winning ${worth(loss.gain)}.`;
-  else text = `They want to play ${r.m.san}.`;
-  if (gainCp != null && gainCp < 80 && !loss.mate) return null;
+  const mate = r.g.isCheckmate() || loss.mate;
+  // Passing is rarely an option, so a "threat" has to be worth something to be worth a warning:
+  // under about 1.2 pawns it is a normal move, not a threat. And the words must not promise more
+  // than the engine sees: "winning a knight" only when the evaluation moves by most of a knight
+  // (material that can simply be taken back is not won).
+  if (!mate && gainCp != null && gainCp < 120) return null;
+  const real = gainCp == null || gainCp >= Math.max(120, 60 * loss.gain);
+  if (mate) text = `They threaten mate: ${lineText(nf, threatPv, 5)}.`;
+  else if (why && real) text = `Threat: ${why}`;
+  else if (loss.gain >= 1 && real) text = `Threat: ${r.m.san}, winning ${worth(loss.gain)}.`;
+  else text = `Watch for ${r.m.san}: it improves their position if you allow it.`;
   return { text, move: threatPv[0], arrows: [{ from: threatPv[0].slice(0, 2), to: threatPv[0].slice(2, 4), color: 'rgba(244,63,94,.85)' }] };
 }
 

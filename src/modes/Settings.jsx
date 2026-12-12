@@ -49,11 +49,11 @@ export default function Settings() {
 
       <section className="panel panel-pad">
         <div className="flex items-center justify-between gap-3 flex-wrap mb-4">
-          <div><div className="h-sec">Appearance</div><div className="text-sm text-ink-300 mt-1">Light, dark, or follow the iPad's setting.</div></div>
+          <div><div className="h-sec">Appearance</div><div className="text-sm text-ink-300 mt-1">Light, dark, or follow your device's setting.</div></div>
           <Seg value={prefs.theme} onChange={(v) => setPrefs({ theme: v })} options={[['system', 'Auto'], ['light', 'Light'], ['dark', 'Dark']]} />
         </div>
         <div className="h-sec mb-3">Board</div>
-        <div className="grid md:grid-cols-[1fr_220px] gap-5 items-start">
+        <div className="grid md:grid-cols-[1fr_288px] gap-5 items-start">
           <div className="space-y-4">
             <div>
               <div className="text-sm font-semibold text-white mb-2">Colours</div>
@@ -85,7 +85,8 @@ export default function Settings() {
             <Toggle on={prefs.peek} onChange={(v) => setPrefs({ peek: v })} label="Peek at the other side's moves" sub="Tapping a piece that can't move now shows where it could go (red dots)." />
             <Toggle on={prefs.sound} onChange={(v) => setPrefs({ sound: v })} label="Sounds" />
           </div>
-          <div className="hidden md:block"><Board fen="r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4" size={216} lastMove={{ from: 'g8', to: 'f6' }} /></div>
+          <div className="hidden md:block"><Board fen="r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4" size={280} lastMove={{ from: 'g8', to: 'f6' }} /></div>
+          <div className="md:hidden flex justify-center"><Board fen="r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4" size={240} lastMove={{ from: 'g8', to: 'f6' }} /></div>
         </div>
       </section>
 
@@ -93,7 +94,7 @@ export default function Settings() {
         <div className="h-sec">Engine</div>
         <div className="text-sm text-ink-200">
           Running: <b className="text-white">{st.flavor ? FLAVOR_NAME[st.flavor] : 'starting…'}</b>{st.threads > 1 ? `, ${st.threads} threads` : ''}.
-          {st.loading && <span className="text-amber-300"> Downloading the full network (about 75 MB, once)…</span>}
+          {st.loading && <span className="text-amber-300"> Downloading the full network (about 75 MB, once){st.progress > 0.005 ? `: ${Math.round(100 * st.progress)}%` : '…'} You can keep using the app; it switches over by itself.</span>}
           {st.error && <span className="text-rose-300"> {st.error}</span>}
           {st.error && prefs.engine === 'full' && <button className="btn btn-sm ml-2" onClick={() => engine.setPref('full')}>Try again</button>}
         </div>
@@ -136,7 +137,7 @@ export default function Settings() {
           </div>
           <p className="text-xs text-ink-400 mt-1.5">Bullet games teach little in review; rapid is where the lessons apply.</p>
         </div>
-        <Toggle on={prefs.wakeLock} onChange={(v) => setPrefs({ wakeLock: v })} label="Keep the screen on while reviewing" sub="Leave the iPad open on a charger and it works through the queue and the deeper pass, then lets the screen sleep." />
+        <Toggle on={prefs.wakeLock} onChange={(v) => setPrefs({ wakeLock: v })} label="Keep the screen on while reviewing" sub="Leave the device open on a charger and it works through the queue and the deeper pass, then lets the screen sleep." />
         <div className="flex gap-2 flex-wrap items-center">
           <button className="btn btn-sm" disabled={!prefs.chesscom || syncBusy} onClick={async () => { setSyncBusy(true); const r = await sync({ manual: true }); setSyncBusy(false); setMsg(r.error ? `Sync: ${r.error}` : `Sync: ${r.added} new game${r.added === 1 ? '' : 's'}.`); }}>{syncBusy ? <Spinner size={12} /> : null}Sync now</button>
           <button className="btn btn-sm btn-quiet" onClick={() => { resetSync(); setMsg('Sync will start over from this month next time.'); }}>Start sync over</button>

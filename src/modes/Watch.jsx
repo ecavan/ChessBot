@@ -210,7 +210,10 @@ export default function Watch() {
     const turnNow = running && game.turn() === c && !over;
     return <PlayerStrip icon={b.icon} name={b.name} sub={b.max ? 'Max' : b.elo} color={c} fen={shown} active={turnNow}
       right={turnNow && thinking ? <span className="text-xs text-ink-300 flex items-center gap-2"><Spinner size={12} /> thinking</span>
-        : <span className="text-xs text-ink-300" title="Chance of winning">win <b className="num text-ink-100">{Math.round(c === 'w' ? wins[nav.ply] : 100 - wins[nav.ply])}%</b></span>} />;
+        : nav.ply === 0 && Number.isFinite(b.elo) && Number.isFinite(botOf(c === 'w' ? 'b' : 'w').elo)
+          // before a move is played the board is level, so the only fair number is the one from the ratings
+          ? <span className="text-xs text-ink-300" title="Expected score from the two ratings (the Elo formula), before a move is played">expected <b className="num text-ink-100">{Math.round(100 / (1 + 10 ** ((botOf(c === 'w' ? 'b' : 'w').elo - b.elo) / 400)))}%</b></span>
+          : <span className="text-xs text-ink-300" title="Winning chances from the position on the board (the engine's evaluation), whoever is playing it">position <b className="num text-ink-100">{Math.round(c === 'w' ? wins[nav.ply] : 100 - wins[nav.ply])}%</b></span>} />;
   };
   const wb2 = walk ? walkBoard(walk, walkI) : null;
   const order = (n) => (stage.portrait ? { order: n } : undefined);
