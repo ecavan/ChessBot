@@ -144,5 +144,14 @@ const check = (name, cond, got) => { if (!cond) { fails++; console.log('FAIL', n
   check('no note, or an unknown saved speed: still a sane delay', autoplayDelay('slow', undefined) === s && autoplayDelay('warp', '') === n, [autoplayDelay('slow', undefined), autoplayDelay('warp', '')]);
   check('the saved default is normal', DEFAULT_PREFS.autoplaySpeed === 'normal', DEFAULT_PREFS.autoplaySpeed);
 }
+// --- autoplay: the moves it stops at, to play out the better line
+{
+  const { showsBetter } = await import('../src/lib/autoplay.js');
+  const c = (cls, bestLine = ['e2e4', 'e7e5']) => ({ cls, bestLine, bestUci: 'e2e4' });
+  check('stops at each kind of mistake of yours', ['inaccuracy', 'mistake', 'blunder', 'miss'].every(k => showsBetter(c(k), 'f2f3', 'w', 'w')), true);
+  check("not at the opponent's", !showsBetter(c('blunder'), 'f2f3', 'b', 'w'), false);
+  check('at both sides when neither is you', showsBetter(c('blunder'), 'f2f3', 'b', null) && showsBetter(c('blunder'), 'f2f3', 'w', undefined), true);
+  check('not at a fine move, without a line, or before the first move', !showsBetter(c('good'), 'f2f3', 'w', 'w') && !showsBetter(c('blunder', []), 'f2f3', 'w', 'w') && !showsBetter(null, null, 'w', 'w'), false);
+}
 console.log(fails ? `${fails} failed` : 'all passed');
 process.exit(fails ? 1 : 0);

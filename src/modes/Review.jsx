@@ -17,7 +17,7 @@ import { WalkPanel, walkBoard, makeWalk } from '../ui/LineWalk.jsx';
 import { engine } from '../engine/engine.js';
 import { useLiveEval, useEngineStatus } from '../engine/useEngine.js';
 import { usePrefs } from '../lib/prefs.js';
-import { useAutoplay } from '../lib/autoplay.js';
+import { useAutoplay, showsBetter } from '../lib/autoplay.js';
 import { href, go } from '../lib/router.js';
 import { moveSound } from '../lib/sound.js';
 import { NavButtons } from './Play.jsx';
@@ -212,7 +212,8 @@ function explain(c, move, fenBefore, bestSan, mover) {
 
 const moverAt = (fens, i) => ((i % 2 === 0) === (fens[0].split(' ')[1] === 'w') ? 'w' : 'b');
 
-/** What the coach says about the move that led to ply `cur`: { bestSan, said, chance, text }. */
+/** What the coach says about the move that led to ply `cur`: { bestSan, said, chance, better (the
+ * better line, for startWalk), stop (playback plays that line out here), text }. */
 function coachNote(game, cls, rep, cur) {
   const c = cur > 0 && cls ? cls.cls[cur - 1] : null;
   if (!c || !rep) return null;
@@ -224,7 +225,8 @@ function coachNote(game, cls, rep, cur) {
   // the coach writes to "you": for the other side's moves (or a game that isn't yours) it names the side
   const said = (game.you && mover === game.you ? pts : pts.map(t => voice(t, mover))).slice(0, 2);
   const chance = chancesOf(cls, game, fens, moves, (i) => moverAt(fens, i))[cur - 1];
-  return { bestSan, said, chance, text: [...said, chance ? `A chance passed up: ${chance.sans.slice(0, 2).join(' or ')} wins ${chance.what}. ${chance.line}` : ''].join(' ') };
+  const better = { title: `${['inaccuracy', 'mistake', 'blunder', 'miss'].includes(c.cls) ? 'The better move' : 'The engine move'}: ${bestSan}`, fen, pv: c.bestLine, you: mover, score: game.review.positions[cur - 1]?.lines?.[0], prevUci: prev ? uciOf(prev) : null };
+  return { bestSan, said, chance, better, stop: showsBetter(c, uciOf(mv), mover, game.you), text: [...said, chance ? `A chance passed up: ${chance.sans.slice(0, 2).join(' or ')} wins ${chance.what}. ${chance.line}` : ''].join(' ') };
 }
 
 /** What the engine is doing under a progress bar, and a way out when the count has stopped moving. */
@@ -276,7 +278,8 @@ function GameReview({ id, auto, startPly = null }) {
   const [retry, setRetry] = useState(null); // { list: [moveIdx], i, status, tried }
   const [walk, setWalk] = useState(null);
   const [walkI, setWalkI] = useState(0);
-  const startWalk = (w) => { setWalk(makeWalk(w)); setWalkI(0); };
+  const [detour, setDetour] = useState(false); // playback opened this line, and resumes after it
+  const startWalk = (w) => { setWalk(makeWalk(w)); setWalkI(0); setDetour(false); };
   const [confirmDel, setConfirmDel] = useState(false);
   const [copied, setCopied] = useState(false);
   const [bookOk, setBookOk] = useState(bookReady());
@@ -308,7 +311,17 @@ function GameReview({ id, auto, startPly = null }) {
   const cur = ply == null ? 0 : Math.min(ply, len);
   // the coach's note on this move: worked out once per move, not on every engine update
   const coach = useMemo(() => coachNote(game, cls, rep, cur), [game, cls, rep, cur]);
-  const play = useAutoplay({ i: cur, n: len, setI: setPly, text: coach?.text, enabled: !!game && !retry && !walk && !confirmDel });
+  // playback stops at your mistakes, plays out the better line once, then carries on from the same move
+  const [shownAt, setShownAt] = useState(null);
+  useEffect(() => { setShownAt(null); }, [cur]);
+  const lineDue = !!coach?.stop && shownAt !== cur;
+  const advance = (p) => {
+    if (p !== cur + 1 || !lineDue) { setPly(p); return; }
+    setShownAt(cur);
+    startWalk(coach.better);
+    setDetour(true);
+  };
+  const play = useAutoplay({ i: cur, n: len, setI: advance, more: lineDue, text: coach?.text, enabled: !!game && !retry && !walk && !confirmDel });
   // going somewhere by hand: playback stops and an open line closes
   const jump = (p) => { play.stop(); setWalk(null); setPly(Math.max(0, Math.min(len, p))); };
   useEffect(() => {
@@ -323,7 +336,7 @@ function GameReview({ id, auto, startPly = null }) {
 
   const retryFen = retry ? rep.fens[retry.list[retry.i]] : null;
   // no live search while the game plays: restarting it on every move would make playback stutter
-  const live = useLiveEval(retry ? retryFen : rep?.fens[cur], { on: engineOn && !prog && !play.playing, multipv: 3, movetime: 6000, tag: 'eval' });
+  const live = useLiveEval(retry ? retryFen : rep?.fens[cur], { on: engineOn && !prog && !play.playing && !(walk && detour), multipv: 3, movetime: 6000, tag: 'eval' });
 
   if (!game) return <div className="page"><div className="panel panel-pad text-center"><p className="muted mb-3">Game not found.</p><a href="#/review" className="btn">Back</a></div></div>;
 
@@ -424,7 +437,7 @@ function GameReview({ id, auto, startPly = null }) {
       }
     >
       {stage.portrait && !retry && !walk && !reportOnly && nav}
-      {walk ? <WalkPanel walk={walk} i={walkI} setI={setWalkI} onClose={() => setWalk(null)} /> : prog ? (
+      {walk ? <WalkPanel walk={walk} i={walkI} setI={setWalkI} onClose={() => setWalk(null)} onEnd={detour ? () => { setWalk(null); play.start(); } : undefined} /> : prog ? (
         <div className="panel panel-pad space-y-2">
           <div className="flex items-center justify-between text-sm"><span className="font-semibold text-white flex items-center gap-2"><Spinner size={14} /> Stockfish is reviewing the game</span><span className="num text-ink-300">{prog.done}/{prog.total}</span></div>
           <Progress value={(prog.done / prog.total) * 100} />
@@ -505,7 +518,7 @@ function GameReview({ id, auto, startPly = null }) {
               )}
               <div className="flex flex-wrap gap-2 mt-3">
                 {chance && chance.pv[0] !== c.bestUci && <button className="btn btn-sm btn-primary" onClick={() => startWalk({ title: `The chance: ${chance.sans[0]} wins ${chance.what}`, fen: fens[cur - 1], pv: chance.pv, you: moverOf(cur - 1), score: engLines.find(l => l.pv[0] === chance.pv[0]), prevUci: cur > 1 ? uciOf(moves[cur - 2]) : null })}>Show {chance.sans[0]}, step by step</button>}
-                {notBest && c.bestLine?.length > 0 && <button className={`btn btn-sm ${bad ? 'btn-primary' : ''}`} onClick={() => startWalk({ title: `${bad ? 'The better move' : 'The engine move'}: ${bestSan}`, fen: fens[cur - 1], pv: c.bestLine, you: moverOf(cur - 1), score: game.review.positions[cur - 1]?.lines?.[0], prevUci: cur > 1 ? uciOf(moves[cur - 2]) : null })}>{bad ? 'Show best line, step by step' : `Show ${bestSan}, step by step`}</button>}
+                {notBest && c.bestLine?.length > 0 && <button className={`btn btn-sm ${bad ? 'btn-primary' : ''}`} onClick={() => startWalk(coach.better)}>{bad ? 'Show best line, step by step' : `Show ${bestSan}, step by step`}</button>}
                 {bad && c.afterLine?.length > 0 && <button className="btn btn-sm" onClick={() => startWalk({ title: `Why ${mv.san} goes wrong`, fen: fens[cur], pv: c.afterLine, you: moverOf(cur - 1), score: game.review.positions[cur]?.lines?.[0], prevUci: uciOf(mv) })}>Why {mv.san} goes wrong</button>}
                 {!bad && c.afterLine?.length > 0 && <button className="btn btn-sm" onClick={() => startWalk({ title: 'How the game should continue', fen: fens[cur], pv: c.afterLine, you: game.you || moverOf(cur - 1), score: game.review.positions[cur]?.lines?.[0], prevUci: uciOf(mv) })}>Show the engine's line from here</button>}
               </div>

@@ -94,8 +94,12 @@ engine lines too. The timing lives in `src/lib/autoplay.js`:
 - The first move after pressing Play comes after 0.7 s at any speed.
 - Play on the last move starts again from the beginning. Space toggles it, except in a text field or
   on a focused button.
+- It stops at your inaccuracies, mistakes, blunders and misses (both sides' when neither player is
+  you): the note, then the better line plays out at the same speed, then the game carries on. Each
+  line plays once per visit to the move. Pausing, stepping or closing the line by hand leaves the
+  game paused.
 - It pauses when you step or jump, open a line or its details, start Retry, open the delete prompt,
-  or leave the page or the app. Closing a line does not set the game moving again.
+  or leave the page or the app. Closing a line by hand does not set the game moving again.
 - The live engine (Engine button) does not search while the game plays, since restarting it on every
   move would make fast playback stutter. It starts on the position you pause on. The eval bar shows
   the review's own numbers meanwhile.

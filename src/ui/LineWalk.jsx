@@ -52,10 +52,9 @@ export function makeWalk({ title, fen, pv, you = null, score = null, prevUci = n
   return { title, fen, pv, you, score, steps: walkSteps(fen, pv, prevUci) };
 }
 
-export function WalkPanel({ walk, i, setI, onClose }) {
+/** onEnd: playback opened this line by itself. It plays at once, and onEnd runs when it has played to the end. */
+export function WalkPanel({ walk, i, setI, onClose, onEnd }) {
   const n = walk.steps.length;
-  const auto = useAutoplay({ i, n, setI, text: walk.steps[i - 1]?.note });
-  const step = (k) => { auto.stop(); setI(Math.max(0, Math.min(n, k))); }; // by hand
   useEffect(() => {
     const k = (e) => {
       if (e.key === 'ArrowRight') { e.preventDefault(); e.stopImmediatePropagation(); step(i + 1); }
@@ -73,6 +72,9 @@ export function WalkPanel({ walk, i, setI, onClose }) {
     if (gain.gain <= -1) return `By the end you are down ${worth(-gain.gain)}.`;
     return 'Material stays level; the gain is in the position (activity, king safety, structure).';
   }, [walk, n]);
+  const note = walk.steps[i - 1]?.note;
+  const auto = useAutoplay({ i, n, setI: (k) => (k > n ? onEnd() : setI(k)), text: i === n && summary ? `${note} ${summary}` : note, more: !!onEnd, autoStart: !!onEnd });
+  const step = (k) => { auto.stop(); setI(Math.max(0, Math.min(n, k))); }; // by hand
   const who = (m) => (walk.you ? (m.color === walk.you ? 'You' : 'They') : m.color === 'w' ? 'White' : 'Black');
   const moveNo = (st) => { const [, t, , , , full] = st.before.split(' '); return `${full}${t === 'w' ? '.' : '…'}`; };
   return (
@@ -86,7 +88,8 @@ export function WalkPanel({ walk, i, setI, onClose }) {
       </div>
       <div className="min-h-[76px]">
         {i === 0 ? (
-          <p className="text-sm text-ink-200">Starting position. Press ▶ for the first move, or Play to watch the line{n > 1 ? ` (${n} moves in all)` : ''}. The green arrow shows what comes next.</p>
+          auto.playing ? <p className="text-sm text-ink-200">{onEnd ? 'Back to the position before the move. The better line plays out, then the game carries on.' : 'Starting position.'} The green arrow shows what comes next.</p>
+          : <p className="text-sm text-ink-200">Starting position. Press ▶ for the first move, or Play to watch the line{n > 1 ? ` (${n} moves in all)` : ''}. The green arrow shows what comes next.</p>
         ) : (
           <div key={i} className="fade-up">
             <div className="text-xs text-ink-400 mb-0.5">Move {i} of {n} · {who(walk.steps[i - 1].move)}</div>

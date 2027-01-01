@@ -14,23 +14,28 @@ export function autoplayDelay(speed, text = '', first = false) {
   return Math.max(base, 1500 + WORD_MS * text.split(/\s+/).filter(Boolean).length);
 }
 
+const BAD = ['inaccuracy', 'mistake', 'blunder', 'miss'];
+/** Does playback stop at this move to play out the better line? Your mistakes, or both sides' when neither is you. */
+export const showsBetter = (c, playedUci, mover, you) => !!c && BAD.includes(c.cls) && c.bestLine?.length > 0 && c.bestUci !== playedUci && (!you || mover === you);
+
 /**
  * Plays position i up to n with setI. `text` is the note on screen (slow waits for it). Turning
  * `enabled` off stops it for good, so closing a line or a retry doesn't set the game moving again.
+ * `more`: there is one more step after n (setI gets n + 1). `autoStart`: playing from the start.
  * Space toggles it, except in a field or on a focused control.
  */
-export function useAutoplay({ i, n, setI, text, enabled = true }) {
+export function useAutoplay({ i, n, setI, text, enabled = true, more = false, autoStart = false }) {
   const [{ autoplaySpeed: speed }] = usePrefs();
-  const [playing, setPlaying] = useState(false);
+  const [playing, setPlaying] = useState(autoStart);
   const first = useRef(false);
-  const on = playing && enabled && i < n;
+  const on = playing && enabled && (i < n || more);
   const stop = () => setPlaying(false);
+  const start = () => { first.current = true; setPlaying(true); };
   const toggle = () => {
     if (playing) { stop(); return; }
     if (!n) return;
     if (i >= n) setI(0);
-    first.current = true;
-    setPlaying(true);
+    start();
   };
   useEffect(() => { if (playing && !on) setPlaying(false); }, [playing, on]);
   useEffect(() => {
@@ -53,5 +58,5 @@ export function useAutoplay({ i, n, setI, text, enabled = true }) {
     window.addEventListener('keydown', k);
     return () => window.removeEventListener('keydown', k);
   });
-  return { playing: on, toggle, stop };
+  return { playing: on, toggle, start, stop };
 }
