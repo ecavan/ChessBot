@@ -27,6 +27,21 @@ export function Seg({ value, options, onChange, className = '' }) {
   );
 }
 
+/** Play / pause for useAutoplay. */
+export function PlayButton({ auto, disabled, className = '' }) {
+  return (
+    <button type="button" className={`ibtn text-sm font-semibold ${auto.playing ? '!border-emerald-500 !text-emerald-300' : ''} ${className}`} onClick={auto.toggle} disabled={disabled}>
+      {auto.playing ? 'Pause' : 'Play'}
+    </button>
+  );
+}
+
+/** The autoplay speed: one saved choice for games and engine lines. */
+export function SpeedSeg({ className = '' }) {
+  const [prefs, setPrefs] = usePrefs();
+  return <Seg className={`[&>button]:flex-1 ${className}`} value={prefs.autoplaySpeed} onChange={(v) => setPrefs({ autoplaySpeed: v })} options={[['slow', 'Slow'], ['normal', 'Normal'], ['fast', 'Fast']]} />;
+}
+
 export function Stat({ k, v, s, className = '' }) {
   return <div className={`stat ${className}`}><div className="k">{k}</div><div className="v">{v}</div>{s != null && <div className="s">{s}</div>}</div>;
 }

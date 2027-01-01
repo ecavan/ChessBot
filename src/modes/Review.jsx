@@ -6,7 +6,7 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { Chess } from 'chess.js';
 import Board from '../ui/Board.jsx';
-import { Stage, useStage, EvalBar, MoveList, EvalGraph, ClsDot, Progress, Spinner, Seg, Sheet, Stat, fmtScore } from '../ui/kit.jsx';
+import { Stage, useStage, EvalBar, MoveList, EvalGraph, ClsDot, Progress, Spinner, Seg, Sheet, Stat, PlayButton, SpeedSeg, fmtScore } from '../ui/kit.jsx';
 import { allGames, subscribeGames, getGame, deleteGame, importPgnText, fetchChessCom, fetchLichess, gamePgn, replay, resultFor } from '../lib/games.js';
 import { analyzeGame, classified, gameRatings, reviewDepth, needsDeepening } from '../lib/analyze.js';
 import { CLASSES, CLASS_ORDER, winPct, cpOf, phaseOf, phaseAccuracy, PHASES } from '../lib/review.js';
@@ -17,6 +17,7 @@ import { WalkPanel, walkBoard, makeWalk } from '../ui/LineWalk.jsx';
 import { engine } from '../engine/engine.js';
 import { useLiveEval, useEngineStatus } from '../engine/useEngine.js';
 import { usePrefs } from '../lib/prefs.js';
+import { useAutoplay } from '../lib/autoplay.js';
 import { href, go } from '../lib/router.js';
 import { moveSound } from '../lib/sound.js';
 import { NavButtons } from './Play.jsx';
@@ -209,6 +210,23 @@ function explain(c, move, fenBefore, bestSan, mover) {
   }
 }
 
+const moverAt = (fens, i) => ((i % 2 === 0) === (fens[0].split(' ')[1] === 'w') ? 'w' : 'b');
+
+/** What the coach says about the move that led to ply `cur`: { bestSan, said, chance, text }. */
+function coachNote(game, cls, rep, cur) {
+  const c = cur > 0 && cls ? cls.cls[cur - 1] : null;
+  if (!c || !rep) return null;
+  const { fens, moves } = rep;
+  const fen = fens[cur - 1], mv = moves[cur - 1], prev = moves[cur - 2], mover = moverAt(fens, cur - 1);
+  const bestSan = c.bestUci ? uciToSan(fen, c.bestUci) : null;
+  const ex = explainMove(fen, uciOf(mv), { cls: c.cls, drop: c.drop, bestUci: c.bestUci, bestLine: c.bestLine, afterLine: c.afterLine, ply: cur - 1, prevUci: prev ? uciOf(prev) : null, prevCaptured: prev ? !!prev.captured : null, mateIn: c.mateIn, wAfter: c.wAfter });
+  const pts = ex.points.length ? ex.points : [explain(c, mv, fen, bestSan, mover)];
+  // the coach writes to "you": for the other side's moves (or a game that isn't yours) it names the side
+  const said = (game.you && mover === game.you ? pts : pts.map(t => voice(t, mover))).slice(0, 2);
+  const chance = chancesOf(cls, game, fens, moves, (i) => moverAt(fens, i))[cur - 1];
+  return { bestSan, said, chance, text: [...said, chance ? `A chance passed up: ${chance.sans.slice(0, 2).join(' or ')} wins ${chance.what}. ${chance.line}` : ''].join(' ') };
+}
+
 /** What the engine is doing under a progress bar, and a way out when the count has stopped moving. */
 function EngineLine({ est, stuck, onRetry, onLite }) {
   const name = est.flavor ? (est.flavor.startsWith('full') ? 'full network' : 'lite network') + (est.threads > 1 ? `, ${est.threads} threads` : '') : null;
@@ -288,26 +306,29 @@ function GameReview({ id, auto, startPly = null }) {
 
   const len = rep?.moves.length || 0;
   const cur = ply == null ? 0 : Math.min(ply, len);
-  const jump = (p) => setPly(Math.max(0, Math.min(len, p)));
+  // the coach's note on this move: worked out once per move, not on every engine update
+  const coach = useMemo(() => coachNote(game, cls, rep, cur), [game, cls, rep, cur]);
+  const play = useAutoplay({ i: cur, n: len, setI: setPly, text: coach?.text, enabled: !!game && !retry && !walk && !confirmDel });
+  // going somewhere by hand: playback stops and an open line closes
+  const jump = (p) => { play.stop(); setWalk(null); setPly(Math.max(0, Math.min(len, p))); };
   useEffect(() => {
     const k = (e) => {
       if (e.target.closest?.('input,textarea') || retry || walk) return;
-      if (e.key === 'ArrowLeft') setPly(p => Math.max(0, (p ?? 0) - 1));
-      if (e.key === 'ArrowRight') setPly(p => Math.min(len, (p ?? 0) + 1));
+      if (e.key === 'ArrowLeft') { play.stop(); setPly(p => Math.max(0, (p ?? 0) - 1)); }
+      if (e.key === 'ArrowRight') { play.stop(); setPly(p => Math.min(len, (p ?? 0) + 1)); }
     };
     window.addEventListener('keydown', k);
     return () => window.removeEventListener('keydown', k);
-  }, [len, retry, walk]);
-  useEffect(() => { setWalk(null); }, [cur]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [len, retry, walk]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const retryFen = retry ? rep.fens[retry.list[retry.i]] : null;
-  const live = useLiveEval(retry ? retryFen : rep?.fens[cur], { on: engineOn && !prog, multipv: 3, movetime: 6000, tag: 'eval' });
+  // no live search while the game plays: restarting it on every move would make playback stutter
+  const live = useLiveEval(retry ? retryFen : rep?.fens[cur], { on: engineOn && !prog && !play.playing, multipv: 3, movetime: 6000, tag: 'eval' });
 
   if (!game) return <div className="page"><div className="panel panel-pad text-center"><p className="muted mb-3">Game not found.</p><a href="#/review" className="btn">Back</a></div></div>;
 
   const { fens, moves } = rep;
-  const first = fens[0].split(' ')[1];
-  const moverOf = (i) => ((i % 2 === 0) === (first === 'w') ? 'w' : 'b');
+  const moverOf = (i) => moverAt(fens, i);
   const you = game.you || 'w';
   const orientation = (you === 'w') !== flip ? 'white' : 'black';
   const sum = game.review?.summary;
@@ -322,7 +343,7 @@ function GameReview({ id, auto, startPly = null }) {
   const marks = cls ? cls.cls.map((c, i) => ({ ply: i + 1, cls: c.cls })).filter(m => ['blunder', 'mistake', 'miss', 'brilliant', 'great'].includes(m.cls)) : [];
   const c = cur > 0 && cls ? cls.cls[cur - 1] : null;
   const mv = cur > 0 ? moves[cur - 1] : null;
-  const bestSan = c && c.bestUci ? uciToSan(fens[cur - 1], c.bestUci) : null;
+  const bestSan = coach?.bestSan;
   const bad = c && ['inaccuracy', 'mistake', 'blunder', 'miss'].includes(c.cls);
   const arrows = [];
   // The engine's move, in blue, on every move that wasn't it (chess.com does the same): a move can be
@@ -341,7 +362,7 @@ function GameReview({ id, auto, startPly = null }) {
   if (engineOn && live.lines[0]?.pv?.[0] && !retry) { const u = live.lines[0].pv[0]; arrows.push({ from: u.slice(0, 2), to: u.slice(2, 4), color: 'rgba(167,139,250,.85)' }); }
   // moves of yours that were fine but passed up material the engine's line wins (a trapped piece, a free pawn or two)
   const chances = chancesOf(cls, game, fens, moves, moverOf);
-  const chance = cur > 0 ? chances[cur - 1] : null;
+  const chance = coach?.chance;
   const keyMoments = cls ? cls.cls.map((x, i) => ({ ...x, i })).filter(x => (!game.you || moverOf(x.i) === game.you) && ['blunder', 'mistake', 'miss', 'brilliant', 'great'].includes(x.cls)) : [];
   const moments = [...keyMoments, ...Object.entries(chances).map(([i, m]) => ({ i: Number(i), chance: m }))].sort((x, y) => x.i - y.i);
   const retryable = cls ? cls.cls.map((x, i) => ({ ...x, i })).filter(x => (!game.you || moverOf(x.i) === game.you) && ['blunder', 'mistake', 'miss'].includes(x.cls)).map(x => x.i) : [];
@@ -379,7 +400,16 @@ function GameReview({ id, auto, startPly = null }) {
   const retryArrows = retry?.showBest ? [{ from: cls.cls[retryIdx].bestUci.slice(0, 2), to: cls.cls[retryIdx].bestUci.slice(2, 4), color: 'rgba(16,185,129,.85)' }] : [];
 
   // Portrait: a reviewed game opens on the report alone (no board), the way chess.com's does.
-  const reportOnly = stage.portrait && full && !!sum && cur === 0 && !retry && !walk && !prog;
+  const reportOnly = stage.portrait && full && !!sum && cur === 0 && !retry && !walk && !prog && !play.playing;
+  const nav = (
+    <div className="flex flex-wrap items-center gap-2">
+      <div className="[flex:99_1_280px]"><NavButtons ply={cur} len={len} jump={jump} extra={<>
+        {!walk && <PlayButton auto={play} disabled={!len} className="!w-16" />}
+        <button className="ibtn" onClick={() => setFlip(f => !f)} aria-label="Flip">⇅</button>
+      </>} /></div>
+      {!walk && <SpeedSeg className="grow" />}
+    </div>
+  );
   return (
     <Stage stage={stage} hideBoard={reportOnly}
       top={<Strip game={game} color={orientation === 'white' ? 'b' : 'w'} sum={sum} />}
@@ -393,7 +423,7 @@ function GameReview({ id, auto, startPly = null }) {
           badge={!retry && c && mv ? { sq: mv.to, cls: c.cls } : null} />)
       }
     >
-      {stage.portrait && !retry && !walk && !reportOnly && <NavButtons ply={cur} len={len} jump={jump} extra={<button className="ibtn" onClick={() => setFlip(f => !f)} aria-label="Flip">⇅</button>} />}
+      {stage.portrait && !retry && !walk && !reportOnly && nav}
       {walk ? <WalkPanel walk={walk} i={walkI} setI={setWalkI} onClose={() => setWalk(null)} /> : prog ? (
         <div className="panel panel-pad space-y-2">
           <div className="flex items-center justify-between text-sm"><span className="font-semibold text-white flex items-center gap-2"><Spinner size={14} /> Stockfish is reviewing the game</span><span className="num text-ink-300">{prog.done}/{prog.total}</span></div>
@@ -426,7 +456,7 @@ function GameReview({ id, auto, startPly = null }) {
               Retry {game.you ? 'your' : 'the'} mistakes ({retryable.length})
             </button>
           );
-          if (cur === 0) return (
+          if (cur === 0 && !play.playing) return (
             <>
               <Summary game={game} sum={sum} phases={phases} deepening={queued?.deep ? queued : null} />
               {len > 0 && <button className="btn btn-primary btn-block btn-lg" onClick={() => jump(1)}>Start review ▶</button>}
@@ -464,16 +494,9 @@ function GameReview({ id, auto, startPly = null }) {
                   {notBest && <span className="text-ink-400 num">played {mv.san} {fmtScore(posLine(cur))}</span>}
                 </div>)}
               {chance && <p className="text-sm text-sky-200 mt-1.5"><span className="font-semibold">A chance passed up:</span> {chance.sans.slice(0, 2).join(' or ')} wins {chance.what}. <span className="text-ink-300 num">{chance.line}</span></p>}
-              {(() => {
-                const ex = explainMove(fens[cur - 1], uciOf(mv), { cls: c.cls, drop: c.drop, bestUci: c.bestUci, bestLine: c.bestLine, afterLine: c.afterLine, ply: cur - 1, prevUci: cur >= 2 ? uciOf(moves[cur - 2]) : null, prevCaptured: cur >= 2 ? !!moves[cur - 2].captured : null, mateIn: c.mateIn, wAfter: c.wAfter });
-                const pts = ex.points.length ? ex.points : [explain(c, mv, fens[cur - 1], bestSan, moverOf(cur - 1))];
-                // the coach writes to "you": for the other side's moves (or a game that isn't yours) it names the side
-                const mover = moverOf(cur - 1);
-                const said = game.you && mover === game.you ? pts : pts.map(t => voice(t, mover));
-                return said.slice(0, 2).map((t, i) => <p key={i} className="text-sm text-ink-200 mt-1.5">{t}</p>);
-              })()}
+              {coach.said.map((t, i) => <p key={i} className="text-sm text-ink-200 mt-1.5">{t}</p>)}
               {bad && (c.bestLine?.length > 0 || c.afterLine?.length > 0) && (
-                <details className="mt-2 text-xs text-ink-300">
+                <details className="mt-2 text-xs text-ink-300" onToggle={(e) => { if (e.currentTarget.open) play.stop(); }}>
                   <summary className="cursor-pointer select-none text-ink-400 py-1">The lines, and what people play here</summary>
                   {c.bestLine?.length > 0 && <p className="mt-1"><span className="text-emerald-300 font-semibold">Best line</span> {lineSan(fens[cur - 1], c.bestLine, 8)}</p>}
                   {c.afterLine?.length > 0 && <p className="mt-1"><span className="text-rose-300 font-semibold">After {mv.san}</span> {lineSan(fens[cur], c.afterLine, 6)}</p>}
@@ -501,6 +524,7 @@ function GameReview({ id, auto, startPly = null }) {
           <div className="panel p-2 flex-1 min-h-[150px] flex flex-col">
             <MoveList sans={moves.map(m => m.san)} cls={cls?.cls.map(x => x.cls)} ply={cur} onJump={jump} startFen={fens[0]} className="flex-1" maxHeight={stage.portrait ? 260 : undefined} />
           </div>
+          {engineOn && play.playing && <div className="text-xs text-ink-400">The live engine waits while the game plays.</div>}
           {engineOn && live.lines.length > 0 && (
             <div className="panel p-2.5 space-y-1">
               {live.lines.map((l, i) => (
@@ -509,7 +533,7 @@ function GameReview({ id, auto, startPly = null }) {
               <div className="text-[10px] text-ink-400">depth {live.lines[0].depth}{live.settling && live.depth > live.lines[0].depth ? ` · thinking (${live.depth})…` : live.done ? ' · done' : ''}</div>
             </div>
           )}
-          {!stage.portrait && <div className="nav-pin"><NavButtons ply={cur} len={len} jump={jump} extra={<button className="ibtn" onClick={() => setFlip(f => !f)} aria-label="Flip">⇅</button>} /></div>}
+          {!stage.portrait && <div className="nav-pin">{nav}</div>}
           <div className="grid grid-cols-3 gap-2">
             <button className={`btn ${engineOn ? 'on' : ''}`} onClick={() => setEngineOn(v => !v)} disabled={!!prog}>Engine</button>
             <a className="btn" href={href('/train/scratch', { fen: fens[cur] })}>Explore</a>

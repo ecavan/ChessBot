@@ -12,6 +12,7 @@ export const DEFAULT_PREFS = {
   engine: 'full', // 'full' | 'lite'
   analysisTime: 800, // ms per position in game review
   reviewDeep: 21, // after the first pass, deepen each of your games to this depth in the background (0: off)
+  autoplaySpeed: 'normal', // 'slow' | 'normal' | 'fast': playing through a game or a line in review
   playEval: false,
   playThreats: false,
   playGuard: true, // the blunder check: the one assist that trains the habit, so on by default

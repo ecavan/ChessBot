@@ -132,5 +132,17 @@ const check = (name, cond, got) => { if (!cond) { fails++; console.log('FAIL', n
   check('right → scheduled later', dueMine().length === 0 && progress().mine[0].box === 1, progress().mine[0]);
   check('no duplicate on re-add', addMistakePuzzles(game, { fens, moves, cls }) === 0, progress().mine.length);
 }
+// --- autoplay: how long each move stays up
+{
+  const { autoplayDelay, FIRST_MS } = await import('../src/lib/autoplay.js');
+  const { DEFAULT_PREFS } = await import('../src/lib/prefs.js');
+  const long = Array(45).fill('word').join(' ');
+  check('the first move after pressing play comes quickly, at any speed', ['slow', 'normal', 'fast'].every(s => autoplayDelay(s, long, true) === FIRST_MS) && FIRST_MS < 1000, FIRST_MS);
+  const [s, n, f] = ['slow', 'normal', 'fast'].map(x => autoplayDelay(x, 'Short note.'));
+  check('slow > normal > fast, even with a short note', s > n && n > f && f >= 800, [s, n, f]);
+  check('slow leaves time to read a long note (200 words a minute)', autoplayDelay('slow', long) >= 45 * 300, autoplayDelay('slow', long));
+  check('no note, or an unknown saved speed: still a sane delay', autoplayDelay('slow', undefined) === s && autoplayDelay('warp', '') === n, [autoplayDelay('slow', undefined), autoplayDelay('warp', '')]);
+  check('the saved default is normal', DEFAULT_PREFS.autoplaySpeed === 'normal', DEFAULT_PREFS.autoplaySpeed);
+}
 console.log(fails ? `${fails} failed` : 'all passed');
 process.exit(fails ? 1 : 0);

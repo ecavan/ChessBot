@@ -5,10 +5,11 @@
  * The host keeps `walk` state ({ title, fen, pv, you, score }) and renders the board from
  * walkBoard(walk); <WalkPanel> is the panel with the controls and the explanations.
  */
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo } from 'react';
 import { Chess } from 'chess.js';
 import { motifOf, explainMove, lineGain } from '../lib/coach.js';
-import { fmtScore } from './kit.jsx';
+import { useAutoplay } from '../lib/autoplay.js';
+import { fmtScore, PlayButton, SpeedSeg } from './kit.jsx';
 
 const MAX = 8;
 const worth = (g) => (g >= 8 ? 'the queen' : g >= 4.5 ? 'a rook' : g >= 2.5 ? 'a piece' : g >= 1.5 ? 'two pawns' : 'a pawn');
@@ -52,18 +53,13 @@ export function makeWalk({ title, fen, pv, you = null, score = null, prevUci = n
 }
 
 export function WalkPanel({ walk, i, setI, onClose }) {
-  const [auto, setAuto] = useState(false);
   const n = walk.steps.length;
-  useEffect(() => {
-    if (!auto) return undefined;
-    if (i >= n) { setAuto(false); return undefined; }
-    const t = setTimeout(() => setI(i + 1), i === 0 ? 700 : 2200);
-    return () => clearTimeout(t);
-  }, [auto, i, n]); // eslint-disable-line react-hooks/exhaustive-deps
+  const auto = useAutoplay({ i, n, setI, text: walk.steps[i - 1]?.note });
+  const step = (k) => { auto.stop(); setI(Math.max(0, Math.min(n, k))); }; // by hand
   useEffect(() => {
     const k = (e) => {
-      if (e.key === 'ArrowRight') { e.preventDefault(); e.stopImmediatePropagation(); setI(Math.min(n, i + 1)); }
-      if (e.key === 'ArrowLeft') { e.preventDefault(); e.stopImmediatePropagation(); setI(Math.max(0, i - 1)); }
+      if (e.key === 'ArrowRight') { e.preventDefault(); e.stopImmediatePropagation(); step(i + 1); }
+      if (e.key === 'ArrowLeft') { e.preventDefault(); e.stopImmediatePropagation(); step(i - 1); }
       if (e.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', k, true);
@@ -90,7 +86,7 @@ export function WalkPanel({ walk, i, setI, onClose }) {
       </div>
       <div className="min-h-[76px]">
         {i === 0 ? (
-          <p className="text-sm text-ink-200">Starting position. Press ▶ to see the first move{n > 1 ? ` (${n} moves in all)` : ''}. The green arrow shows what comes next.</p>
+          <p className="text-sm text-ink-200">Starting position. Press ▶ for the first move, or Play to watch the line{n > 1 ? ` (${n} moves in all)` : ''}. The green arrow shows what comes next.</p>
         ) : (
           <div key={i} className="fade-up">
             <div className="text-xs text-ink-400 mb-0.5">Move {i} of {n} · {who(walk.steps[i - 1].move)}</div>
@@ -101,18 +97,19 @@ export function WalkPanel({ walk, i, setI, onClose }) {
       </div>
       <div className="flex flex-wrap gap-1">
         {walk.steps.map((st, k) => (
-          <button key={k} onClick={() => setI(k + 1)} className={`px-2 py-1 rounded-md text-sm font-semibold ${k + 1 === i ? 'bg-emerald-500/20 text-emerald-200 ring-1 ring-emerald-500/60' : k + 1 < i ? 'text-ink-100' : 'text-ink-400'}`}>
+          <button key={k} onClick={() => step(k + 1)} className={`px-2 py-1 rounded-md text-sm font-semibold ${k + 1 === i ? 'bg-emerald-500/20 text-emerald-200 ring-1 ring-emerald-500/60' : k + 1 < i ? 'text-ink-100' : 'text-ink-400'}`}>
             {st.move.color === 'w' || k === 0 ? `${moveNo(st)} ` : ''}{st.move.san}
           </button>
         ))}
       </div>
       <div className="grid grid-cols-4 gap-2">
-        <button className="ibtn !w-auto" onClick={() => { setAuto(false); setI(0); }} disabled={i === 0} aria-label="Back to the start">⏮</button>
-        <button className="ibtn !w-auto" onClick={() => { setAuto(false); setI(Math.max(0, i - 1)); }} disabled={i === 0} aria-label="Previous">◀</button>
-        <button className="ibtn !w-auto" onClick={() => { setAuto(false); setI(Math.min(n, i + 1)); }} disabled={i >= n} aria-label="Next">▶</button>
-        <button className={`ibtn !w-auto ${auto ? '!border-emerald-500 !text-emerald-300' : ''}`} onClick={() => { if (i >= n) setI(0); setAuto(a => !a); }} aria-label="Play slowly">{auto ? '❚❚' : '▶▶'}</button>
+        <button className="ibtn !w-auto" onClick={() => step(0)} disabled={i === 0} aria-label="Back to the start">⏮</button>
+        <button className="ibtn !w-auto" onClick={() => step(i - 1)} disabled={i === 0} aria-label="Previous">◀</button>
+        <button className="ibtn !w-auto" onClick={() => step(i + 1)} disabled={i >= n} aria-label="Next">▶</button>
+        <PlayButton auto={auto} disabled={!n} className="!w-auto" />
       </div>
-      <p className="text-[11px] text-ink-400">▶▶ plays it slowly, one move every two seconds. Arrow keys work too.</p>
+      <SpeedSeg className="w-full" />
+      <p className="text-[11px] text-ink-400">Play goes through the line at this speed; Slow waits for you to read each note. Arrow keys and Space work too.</p>
     </div>
   );
 }

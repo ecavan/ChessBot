@@ -82,3 +82,20 @@ of those lines wins at least a piece that the move played does not (2+ pawns of 
 taking the played line at its best cut-off and the alternative at its worst). These join the key
 moments. The label and the accuracy are unchanged: chess.com's bands go by winning chances, and in
 a won position passing up a second piece costs almost none.
+
+## Playing through a game
+
+Play (beside the move arrows) steps through the game to the last move; the note, arrows and eval
+change as they do by hand. The speed is one saved choice (`autoplaySpeed` in prefs), used for the
+engine lines too. The timing lives in `src/lib/autoplay.js`:
+
+- **Fast** 1 s a move, **Normal** 2.5 s. **Slow** is 4.5 s, or longer when the note is longer
+  (1.5 s plus 200 words a minute).
+- The first move after pressing Play comes after 0.7 s at any speed.
+- Play on the last move starts again from the beginning. Space toggles it, except in a text field or
+  on a focused button.
+- It pauses when you step or jump, open a line or its details, start Retry, open the delete prompt,
+  or leave the page or the app. Closing a line does not set the game moving again.
+- The live engine (Engine button) does not search while the game plays, since restarting it on every
+  move would make fast playback stutter. It starts on the position you pause on. The eval bar shows
+  the review's own numbers meanwhile.
